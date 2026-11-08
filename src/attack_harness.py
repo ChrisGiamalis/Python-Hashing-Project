@@ -1,9 +1,4 @@
 # src/attack_harness.py
-"""
-Matrix-driven experiment harness.
-Reads rows describing parameter sets and runs measurement for each combination.
-This is a compact example; adapt matrix source and output formatting as needed.
-"""
 
 import csv
 import json
