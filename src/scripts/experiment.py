@@ -6,14 +6,12 @@ Run as: python -m src.scripts.experiment --impl hashlib --username alice --passw
 
 import argparse
 import time
-from ..hash_store import create_user, verify_login
+from ..attack_harness import IMPLEMENTATIONS, build_target
 from ..measurement import measure, write_json
 
 def run_single(impl: str, username: str, password: str, iterations: int, runs: int, warmup: int, out: str, algo: str = "sha256"):
-    store = {}
-    # create the user with target iterations so verification uses that iteration count
-    create_user(store, username, password, iterations=iterations, algo=algo)
-    func = lambda: verify_login(store, username, password)
+    # hashlib: user is created at the target iteration count so each verify does that much work
+    func = build_target(impl, username, password, iterations, algo)
     res = measure(func, warmup=warmup, runs=runs, sample_psutil=False)
     meta = {
         "impl": impl,
@@ -29,7 +27,7 @@ def run_single(impl: str, username: str, password: str, iterations: int, runs: i
 
 def main():
     p = argparse.ArgumentParser()
-    p.add_argument("--impl", default="hashlib")
+    p.add_argument("--impl", default="hashlib", choices=IMPLEMENTATIONS)
     p.add_argument("--username", default="alice")
     p.add_argument("--password", default="hunter2")
     p.add_argument("--iterations", "-i", type=int, default=1)

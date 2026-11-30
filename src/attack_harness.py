@@ -1,39 +1,42 @@
 # src/attack_harness.py
 
 import csv
-import json
 import os
 import time
-from typing import Dict, Callable, Any
+from typing import Callable, Tuple
 from .measurement import measure, write_json
-from .hash_store import create_user, verify_login, rehash_on_use
-from . import core, hashlib_impl
+from .hash_store import create_user, verify_login
+from . import core
 
-IMPLEMENTATIONS: Dict[str, Callable[..., bytes]] = {
-    "core": lambda pw, salt, iterations=1, algo="": core.iterative_hash_hex(pw, rounds=max(1, iterations)),
-    # hashlib_impl.iterative_hash returns bytes; we use lambda to normalize signature if needed
-    "hashlib": lambda pw, salt, iterations=1, algo="sha256": hashlib_impl.iterative_hash(pw, salt, iterations=iterations, algo=algo)
-}
+IMPLEMENTATIONS: Tuple[str, ...] = ("hashlib", "core")
+
+
+def build_target(impl: str, username: str, password: str, iterations: int, algo: str = "sha256") -> Callable[[], object]:
+    """Return a zero-argument function that performs one hash/verify at the requested cost."""
+    if impl == "hashlib":
+        store = {}
+        # Create the user at the target iteration count so each verify does that much work.
+        create_user(store, username, password, iterations=iterations, algo=algo)
+        return lambda: verify_login(store, username, password)
+    if impl == "core":
+        return lambda: core.iterative_hash(password, rounds=iterations)
+    raise ValueError(f"unknown impl {impl!r}; expected one of {IMPLEMENTATIONS}")
+
 
 def run_matrix(matrix_path: str, out_dir: str = "experiments/results"):
-    if not os.path.exists(out_dir):
-        os.makedirs(out_dir, exist_ok=True)
+    os.makedirs(out_dir, exist_ok=True)
     with open(matrix_path, newline="", encoding="utf-8") as f:
         reader = csv.DictReader(f)
         for i, row in enumerate(reader):
-            # expected columns: impl,iterations,runs,warmup,username,password
-            impl = row.get("impl", "hashlib")
-            iterations = int(row.get("iterations", 1))
-            runs = int(row.get("runs", 100))
-            warmup = int(row.get("warmup", 10))
-            username = row.get("username", f"user{i}")
-            password = row.get("password", "password")
-            algo = row.get("algo", "sha256")
-            # prepare store and user
-            store = {}
-            create_user(store, username, password, iterations=1, algo=algo)  # seed with base user (1 iter)
-            # measure verify (use verify_login wrapper)
-            func = lambda: verify_login(store, username, password)
+            # expected columns: impl,iterations,runs,warmup,username,password,algo (all optional)
+            impl = (row.get("impl") or "hashlib").strip()
+            iterations = int(row.get("iterations") or 1)
+            runs = int(row.get("runs") or 100)
+            warmup = int(row.get("warmup") or 10)
+            username = row.get("username") or f"user{i}"
+            password = row.get("password") or "password"
+            algo = (row.get("algo") or "sha256").strip()
+            func = build_target(impl, username, password, iterations, algo)
             result = measure(func, warmup=warmup, runs=runs, sample_psutil=False)
             meta = {
                 "matrix_row": row,
