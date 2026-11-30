@@ -23,23 +23,22 @@ def measure(func: Callable, args: Sequence = (), kwargs: Optional[Dict] = None,
     times = []
     cpu_samples = []
     mem_samples = []
+    proc = psutil.Process() if (psutil and sample_psutil) else None
     for _ in range(max(1, runs)):
-        if psutil and sample_psutil:
-            p = psutil.Process()
-            cpu_before = p.cpu_percent(interval=None)
-            mem_before = p.memory_info().rss
+        if proc:
+            proc.cpu_percent(interval=None)  # resets the counter; the next call reports usage since now
+            mem_before = proc.memory_info().rss
         t0 = time.perf_counter()
         func(*args, **kwargs)
         dt = time.perf_counter() - t0
         times.append(dt)
-        if psutil and sample_psutil:
-            cpu_after = p.cpu_percent(interval=None)
-            mem_after = p.memory_info().rss
-            cpu_samples.append(max(0.0, cpu_after - cpu_before))
-            mem_samples.append(max(0, mem_after - mem_before))
+        if proc:
+            # cpu_percent already measures the interval since the previous call, so it is the sample
+            cpu_samples.append(proc.cpu_percent(interval=None))
+            mem_samples.append(max(0, proc.memory_info().rss - mem_before))
     res = {
-        "runs": runs,
-        "warmup": warmup,
+        "runs": len(times),
+        "warmup": max(0, warmup),
         "mean_s": statistics.mean(times) if times else None,
         "median_s": statistics.median(times) if times else None,
         "stdev_s": statistics.stdev(times) if len(times) > 1 else 0.0,

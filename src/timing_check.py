@@ -20,6 +20,10 @@ def load_baseline_csv(path: str):
         reader = csv.DictReader(f)
         return list(reader)
 
+def _mean_or_median(d):
+    mean = d.get("mean_s")
+    return mean if mean is not None else d.get("median_s")
+
 def main():
     p = argparse.ArgumentParser()
     p.add_argument("--recent", required=True)
@@ -28,7 +32,7 @@ def main():
     args = p.parse_args()
 
     recent = load_recent_json(args.recent)
-    recent_mean = recent["result"].get("mean_s") or recent["result"].get("median_s")
+    recent_mean = _mean_or_median(recent["result"])
     if recent_mean is None:
         print("No mean/median found in recent result")
         sys.exit(1)
@@ -37,13 +41,14 @@ def main():
     if args.baseline.endswith(".json"):
         with open(args.baseline, encoding="utf-8") as f:
             b = json.load(f)
-        baseline_mean = b["result"].get("mean_s") or b["result"].get("median_s")
+        baseline_mean = _mean_or_median(b["result"])
     else:
         rows = load_baseline_csv(args.baseline)
         # attempt to find a matching row by impl and iterations in recent meta
         meta = recent.get("meta", {})
         impl = meta.get("impl")
-        iterations = str(meta.get("iterations"))
+        iterations = meta.get("iterations")
+        iterations = str(iterations) if iterations is not None else None
         baseline_mean = None
         for r in rows:
             if impl and r.get("impl") != impl:
@@ -56,17 +61,12 @@ def main():
                 try:
                     baseline_mean = float(val)
                     break
-                except Exception:
+                except ValueError:
                     pass
-        if baseline_mean is None and rows:
-            # fallback: use first row mean
-            try:
-                baseline_mean = float(rows[0].get("mean_s") or rows[0].get("median_s"))
-            except Exception:
-                baseline_mean = None
+        # No silent fallback: comparing against a row for a different impl/iteration count gives a meaningless verdict.
 
     if baseline_mean is None:
-        print("Could not determine baseline mean")
+        print("Could not determine baseline mean (no baseline row matches the recent result's impl/iterations)")
         sys.exit(1)
 
     print(f"recent_mean: {recent_mean:.6f}s, baseline_mean: {baseline_mean:.6f}s, threshold: {args.threshold}")
